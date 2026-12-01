@@ -399,6 +399,8 @@ function loanInfo(l){
       info.end = addMonths(cur, info.paidNow ? info.left : info.left - 1);
     }
     info.dueDate = cur + '-' + dayOf(ec, 5);
+    info.activeNow = active(ec, cur);
+    info.startsLater = ec.start && ec.start > cur ? ec.start : '';
   } else if (/sbi gold/i.test(l.name)) {
     info.bal = Math.max(0, bal - sum(D.entries.filter(function(e){ return e.cat === 'SBI gold loan repayment' && e.month > asOf; }), function(e){ return e.amt; }));
   }
@@ -561,9 +563,27 @@ function homeHtml(){
   var sp = sum(D.entries.filter(function(e){ return e.month === m && PLANNED_KINDS.indexOf(kindOf(e.cat)) >= 0; }), function(e){ return e.amt; });
   var emi = sum(D.cats.filter(function(c){ return c.kind === 'EMI'; }), function(c){ return active(c, m) ? c.monthly : 0; });
   var p = Math.min(100, pct(sp, planned));
-  var h = '<div class="card row" style="gap:16px"><div class="ring" role="img" aria-label="' + p + '% spent" style="background:conic-gradient(var(--teal) 0 ' + p + '%, var(--line) ' + p + '% 100%)"><div><div style="font-size:18px;font-weight:700">' + p + '%</div><div class="sub" style="font-size:10px">spent</div></div></div>' +
-    '<div class="grid2" style="flex:1"><div><div class="sub">Planned</div><div class="big">' + fmt(planned) + '</div></div><div><div class="sub">Spent</div><div class="big">' + fmt(sp) + '</div></div>' +
-    '<div><div class="sub">EMIs</div><div class="big">' + fmt(emi) + '</div></div><div><div class="sub">Left to spend</div><div class="big" style="color:var(--teal)">' + fmt(planned - sp) + '</div></div></div></div>';
+  var cmH = monthClose(m), incH = cmH.income, spH = cmH.out, balH = incH - spH, pU = planned ? Math.min(100, pct(spH, planned)) : 0;
+  var hid = '₹ • • • •';
+  var h = '<div style="background:#0F6E56;border-radius:16px;padding:18px;color:#E1F5EE;display:flex;flex-direction:column;gap:12px">' +
+    '<div class="row"><span style="font-size:13px;color:#9FE1CB">' + MON[Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4) + ' · balance in hand</span>' +
+    '<button data-act="money" aria-label="' + (S.showMoney ? 'Hide amounts' : 'Show amounts') + '" style="width:44px;height:44px;margin:-10px -10px -10px 0;border:0;background:transparent;color:#9FE1CB;cursor:pointer">' +
+    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>' + (S.showMoney ? '<path d="M3 3l18 18"/>' : '') + '</svg></button></div>' +
+    '<div style="font-size:32px;font-weight:700;color:#FFFFFF">' + (S.showMoney ? fmt(balH) : hid) + '</div>' +
+    '<div style="height:8px;background:#085041;border-radius:4px;overflow:hidden"><div style="width:' + pU + '%;height:100%;background:' + (spH > planned && planned ? '#F0997B' : '#9FE1CB') + '"></div></div>' +
+    '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">' +
+    '<div><div style="font-size:11px;color:#9FE1CB">Income</div><div style="font-size:16px;font-weight:700;color:#FFFFFF">' + (S.showMoney ? fmt(incH) : hid) + '</div></div>' +
+    '<div><div style="font-size:11px;color:#9FE1CB">Spent</div><div style="font-size:16px;font-weight:700;color:#FFFFFF">' + fmt(spH) + '</div></div>' +
+    '<div><div style="font-size:11px;color:#9FE1CB">Planned</div><div style="font-size:16px;font-weight:700;color:#FFFFFF">' + fmt(planned) + '</div></div></div>' +
+    '<div style="font-size:12px;color:#9FE1CB">' + pU + '% of plan used · ' + (planned - spH >= 0 ? fmt(planned - spH) + ' left to spend' : fmt(spH - planned) + ' over plan') + (incH ? '' : ' · add salaries to see your balance') + '</div></div>';
+  if (m === D.today.slice(0, 7)) {
+    var dueM = upcomingItems(62).filter(function(x){ return x.date.slice(0, 7) === m; });
+    var toPay = dueM.filter(function(x){ return !x.paid; }), paidM = dueM.filter(function(x){ return x.paid; });
+    var tp = sum(toPay, function(x){ return x.amt; }), pd = sum(paidM, function(x){ return x.amt; });
+    if (dueM.length) h += '<div class="card" data-act="upcoming" role="button" tabindex="0" style="cursor:pointer;display:flex;flex-direction:column;gap:8px"><div class="row"><div><div class="sub">Still to pay this month</div><div class="big" style="font-size:20px;color:' + (tp ? 'var(--warmink)' : 'var(--teal)') + '">' + fmt(tp) + '</div></div>' +
+      '<div style="text-align:right"><div class="sub">Paid so far</div><div class="big" style="color:var(--teal)">' + fmt(pd) + '</div></div></div>' +
+      barHtml(pd, pd + tp) + '<div class="sub">' + toPay.length + ' payment' + (toPay.length === 1 ? '' : 's') + ' left (EMIs, fees, premiums, renewals, card bills) · tap to see</div></div>';
+  }
 
   // coming up (next 15 days, unpaid, incl. overdue)
   if (m === D.today.slice(0, 7)) {
@@ -607,6 +627,8 @@ function homeHtml(){
       var li = loanInfo(l), closed = li.bal <= 0 && (li.emi > 0 || /sbi gold/i.test(l.name));
       var status = '';
       if (closed) status = '<span class="tag">Closed</span>';
+      else if (li.emiCat && li.startsLater) status = '<span class="tag">EMIs from ' + dueLabel(li.startsLater) + '</span>';
+      else if (li.emiCat && m === cur && !li.activeNow) status = '<span class="tag">No EMI this month</span>';
       else if (li.emiCat && m === cur) status = li.paidNow ? '<span class="tag">Paid</span>' : (daysTo(li.dueDate) < 0 ? '<span class="tag due" style="background:#FDECEA;color:#B42318">Overdue</span>' : '<span class="tag due">Due ' + Number(li.dueDate.slice(8)) + ' ' + MON[Number(li.dueDate.slice(5, 7)) - 1] + '</span>');
       else if (l.renewal) status = '<span class="tag">Renews ' + esc(l.renewal) + '</span>';
       var paidOff = li.start > 0 ? Math.min(100, Math.round((li.start - li.bal) / li.start * 100)) : 0;
@@ -615,7 +637,7 @@ function homeHtml(){
         (li.emi && li.bal > 0 ? '<div class="small">' + li.left + ' EMIs left · ends ' + dueLabel(li.end) + (l.rate ? ' · ' + (l.rate * 100).toFixed(2) + '%' : '') + '</div>' : '') +
         (li.emi ? barHtml(li.start - li.bal, li.start) + '<div class="sub">' + paidOff + '% paid off since ' + dueLabel(l.asOf || '2026-11') + '</div>' : '') +
         (li.unrecorded ? '<div class="sub" style="color:var(--warmink)">' + li.unrecorded + ' past EMI' + (li.unrecorded > 1 ? 's' : '') + ' not recorded; assumed paid</div>' : '') +
-        (li.emiCat && !li.paidNow && m === cur && li.bal > 0 ? '<button class="link" style="align-self:flex-start;margin-left:-8px" data-act="add" data-cat="' + esc(li.emiCat) + '" data-amt="' + li.emi + '">Mark this month paid</button>' : '') + '</div>';
+        (li.emiCat && li.activeNow && !li.paidNow && m === cur && li.bal > 0 ? '<button class="link" style="align-self:flex-start;margin-left:-8px" data-act="add" data-cat="' + esc(li.emiCat) + '" data-amt="' + li.emi + '">Mark this month paid</button>' : '') + '</div>';
     });
   } else {
     h += '<div class="sec"><h2>Occasional expenses</h2><div class="sub">Spent of planned</div></div>';
